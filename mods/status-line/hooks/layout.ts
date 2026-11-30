@@ -1,12 +1,12 @@
 // The rows under the engine's hint line, two blocks side by side where the width allows:
 //   left, the meters   ● Model  ·  ● 컨텍스트  ·  ● 5시간 한도  ·  ● 7일 한도  ·  ● Fable 한도
 //                      each a label, a bar of four segments, the figure and what it means, in columns
-//   right, the facts   경로 · 브랜치 · PR · 비용 · 모드 · 에이전트, a label and its value
+//   right, the facts   경로 · 브랜치 · PR · 비용 · 모드 · 서브에이전트, a label and its value
 // Too narrow for both with the meters' details, the facts fold into rows under the left block (the
 // git part, then the rest), and the left block shortens its bars, then drops its details.
-import type { Agents, Effort, Git, LimitWindow, PullRequest, Usage } from '../types'
+import type { Agents, Effort, Git, LimitWindow, PullRequest, Usage, Work } from '../types'
 import { EFFORT_LEVELS } from './effort'
-import { formatCost, formatTokens, prettyModel, resetIn } from './format'
+import { formatCost, formatElapsed, formatTokens, prettyModel, resetIn } from './format'
 import type { Mode } from './mode'
 import { MODE_NAMES } from './mode'
 import { pullRequestColor } from './pr'
@@ -207,19 +207,33 @@ export function gitRows(git: Git | null, pr: PullRequest | undefined, columns: n
   return row ? [row] : []
 }
 
-export type Facts = { costCents?: number; mode?: Mode; agents: Agents | null }
+export type Facts = { costCents?: number; mode?: Mode; agents: Agents | null; work?: Work }
+
+const SECOND_MS = 1000
+
+// 1분 5초 · 누적 42분 10초 while a turn runs, 누적 42분 10초 between; nothing before the first turn.
+function workSpans(work: Work | undefined): Span[] {
+  if (work === undefined) return []
+  const turn = work.startedAt !== undefined ? (work.seconds ?? 0) : undefined
+  const total = Math.floor(work.doneMs / SECOND_MS) + (turn ?? 0)
+  const sum = span(`누적 ${formatElapsed(total)}`, { color: T.muted })
+  if (turn !== undefined) return [span(formatElapsed(turn), { color: T.active, weight: 'bold' }), span(` ${T.separator} `, { color: T.muted }), sum]
+  return total > 0 ? [sum] : []
+}
 
 type Fact = { label: string; value: Span[] }
 
 function otherFacts(facts: Facts): Fact[] {
-  const { costCents, mode, agents } = facts
+  const { costCents, mode, agents, work } = facts
+  const worked = workSpans(work)
   return [
     ...(costCents !== undefined ? [{ label: '비용', value: [span(formatCost(costCents), { weight: 'bold' })] }] : []),
     ...(mode !== undefined ? [{ label: '모드', value: [span(MODE_NAMES[mode], { color: T.mode[mode] ?? T.label, weight: 'bold' })] }] : []),
+    ...(worked.length > 0 ? [{ label: '작업', value: worked }] : []),
     ...(agents !== null
       ? [
           {
-            label: '에이전트',
+            label: '서브에이전트',
             value: agents.active > 0 ? [span(`${agents.active}개 실행 중`, { color: T.active, weight: 'bold' })] : [span('쉬는 중', { color: T.muted })],
           },
         ]

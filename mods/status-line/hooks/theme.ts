@@ -55,6 +55,16 @@ export const T = {
     bypassPermissions: '#d9665f',
   } as Readonly<Record<string, string>>,
   active: '#8db58a',
+  // A pull request's number, colored by its state: brighter than the bars, as one short underlined word
+  // in the calm mid-tones is hard to make out.
+  pr: {
+    open: '#f0a35e',
+    approved: '#6fdd8b',
+    blocked: '#ff7b72',
+    draft: '#b1bac4',
+    merged: '#c297ff',
+    closed: '#8b949e',
+  },
   filled: '█',
   // Left eighths of a cell, for the cell the fill ends in.
   eighths: ['', '▏', '▎', '▍', '▌', '▋', '▊', '▉'],

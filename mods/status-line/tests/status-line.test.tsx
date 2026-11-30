@@ -3,7 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import type { On, RenderElement, RenderSurface, SessionUsage, TurnStepInput } from 'claude-code'
 
 import { effortFrom, isModelSwitch } from '../hooks/effort'
-import { formatCost, formatTokens, prettyModel, resetIn } from '../hooks/format'
+import { formatCost, formatElapsed, formatTokens, prettyModel, resetIn } from '../hooks/format'
 import { fableOf } from '../hooks/fable'
 import { parseStatus, remoteOwner, tildePath } from '../hooks/git'
 import { barSpans, gitRows, rowText, statusRows } from '../hooks/layout'
@@ -32,7 +32,7 @@ const CONTEXT = '● 컨텍스트    ███▋│████│████�
 const FIVE_HOUR = '● 5시간 한도  ████│▌███│████│████    28%  2시간 13분 후 초기화'
 const SEVEN_DAY = '● 7일 한도    ████│██▊█│████│████    42%  3일 4시간 후 초기화'
 const LEFT = [MODEL, CONTEXT, FIVE_HOUR, SEVEN_DAY]
-const IDLE = '에이전트  쉬는 중'
+const IDLE = '서브에이전트  쉬는 중'
 const FEATURE_STATUS = [
   `# branch.oid ${OID}`,
   '# branch.head feature/bar',
@@ -95,6 +95,8 @@ function setUp(on: On, initial: Partial<World> = {}) {
   on('turn.step', async function* (_, e) {
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
   })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
   on('session.model', () => ({ value: world.model }))
   on('session.usage', () => ({ value: world.usage }))
   on('session.repo', () => ({
@@ -198,7 +200,7 @@ describe('the line under the prompt', () => {
     expect(new Set(columnsOf).size).toBe(1)
     // More facts than meters: the left block is padded with blank rows.
     expect(drawnRows).toHaveLength(5)
-    expect(rights(drawnRows)).toEqual(['경로      ~/dev/acme-web', '브랜치    feature/bar', '비용      $1.24', '모드      편집 자동 수락', IDLE])
+    expect(rights(drawnRows)).toEqual(['경로          ~/dev/acme-web', '브랜치        feature/bar', '비용          $1.24', '모드          편집 자동 수락', IDLE])
   })
 
   test('before the session starts only the engine line is drawn', async ($, on) => {
@@ -291,12 +293,12 @@ describe('the line under the prompt', () => {
     // Wide: the facts beside the meters at their longest.
     expect(lefts(await rows($, { columns: 120 }))).toEqual(LEFT)
     // Narrower: shorter bars keep the facts beside.
-    expect(lefts(await rows($, { columns: 90 }))[1]).toBe('● 컨텍스트    ██▊│███│███│███    23%  46k / 200k 토큰')
+    expect(lefts(await rows($, { columns: 90 }))[1]).toBe('● 컨텍스트    █▉│██│██│██    23%  46k / 200k 토큰')
     // Too narrow for both: the facts fold under the meters, the git part first, and the details stay.
     const folded = await rows($, { columns: 70 })
     expect(folded.slice(0, 4)).toEqual(LEFT)
     expect(folded.some(row => row.includes(`  ${T.divider}  `))).toBe(false)
-    expect(folded.slice(-2)).toEqual(['~/dev/acme-web · feature/bar', '비용 $1.24 · 에이전트 쉬는 중'])
+    expect(folded.slice(-2)).toEqual(['~/dev/acme-web · feature/bar', '비용 $1.24 · 서브에이전트 쉬는 중'])
     // Narrowest: short labels, bare bars, the model without its label.
     expect(lefts(await rows($, { columns: 26 })).slice(0, 2)).toEqual(['● Opus 5.5  ?', '● 컨텍스트  ▉│█│█│█    23%'])
     for (const columns of [160, 120, 100, 80, 60, 50, 40, 30, 26, 20]) {
@@ -310,7 +312,7 @@ describe('the line under the prompt', () => {
     await clock.settle()
     for (const surface of ['mobile', 'vscode'] as const) {
       const drawnRows = await rows($, { surface, columns: 40 })
-      expect(drawnRows.slice(-2)).toEqual(['~/dev/acme-web · feature/a-long-branch-…', '에이전트 쉬는 중'])
+      expect(drawnRows.slice(-2)).toEqual(['~/dev/acme-web · feature/a-long-branch-…', '서브에이전트 쉬는 중'])
       for (const row of drawnRows) expect(textWidth(row)).toBeLessThanOrEqual(40)
     }
     const tree = JSON.stringify(await drawn($, { surface: 'mobile', columns: 40 }))
@@ -323,8 +325,8 @@ describe('the facts', () => {
     const { clock } = setUp(on)
     await $.session.start(START)
     await clock.settle()
-    expect(rights(await rows($, { hint: '⏸ plan mode on (shift+tab to cycle)' }))).toContain('모드      플랜')
-    expect(rights(await rows($, { hint: '⏵⏵ bypass permissions on' }))).toContain('모드      권한 우회')
+    expect(rights(await rows($, { hint: '⏸ plan mode on (shift+tab to cycle)' }))).toContain('모드          플랜')
+    expect(rights(await rows($, { hint: '⏵⏵ bypass permissions on' }))).toContain('모드          권한 우회')
     expect(rights(await rows($)).join(' ')).not.toContain('모드')
   })
 
@@ -332,7 +334,7 @@ describe('the facts', () => {
     const { world, clock } = setUp(on, { usage: { ...usageOf(46_000), cost: { usd: 0.4 } } })
     await $.session.start(START)
     await clock.settle()
-    expect(rights(await rows($))).toContain('비용      $0.40')
+    expect(rights(await rows($))).toContain('비용          $0.40')
     world.usage = usageOf(46_000)
     await $.session.measure({ context: world.usage.context, rateLimits: world.usage.rateLimits, changed: ['context'] })
     await clock.settle()
@@ -348,12 +350,51 @@ describe('the facts', () => {
     world.agents = [{ status: 'running' }, { status: 'waiting' }, { status: 'idle' }, { status: 'completed' }]
     await $.agent.spawn({ description: 'work', prompt: 'go', subagentType: 'Explore', background: true } as never)
     await clock.settle()
-    expect(rights(await rows($))).toEqual(['에이전트  2개 실행 중'])
+    expect(rights(await rows($))).toEqual(['서브에이전트  2개 실행 중'])
 
     // A background agent ends with no event: the next tick sees it.
     world.agents = [{ status: 'completed' }]
     await clock.advance(5_000)
     expect(rights(await rows($))).toEqual([IDLE])
+  })
+})
+
+describe('the working time', () => {
+  const turnEnd = (durationMs: number, agentId?: string) =>
+    ({ turnId: 't1', answer: '', durationMs, isAborted: false, reason: 'answer', ...(agentId ? { agentId } : {}) }) as never
+  const work = (drawnRows: readonly string[]) => rights(drawnRows).filter(row => row.startsWith('작업'))
+
+  test("the main thread's turn by the second, and the session's sum of turns", async ($, on) => {
+    const { clock } = setUp(on)
+    await $.session.start(START)
+    await clock.settle()
+    // Nothing before the first turn.
+    expect(work(await rows($))).toEqual([])
+
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    await clock.settle()
+    await clock.advance(65_000)
+    expect(work(await rows($))).toEqual([`작업          1분 5초 ${T.separator} 누적 1분 5초`])
+
+    await $.turn.complete(turnEnd(65_400))
+    await clock.settle()
+    expect(work(await rows($))).toEqual(['작업          누적 1분 5초'])
+
+    // The next turn starts from nought; the sum carries on.
+    await $.turn.start({ text: 'more', turnId: 't2' })
+    await clock.settle()
+    await clock.advance(3_000)
+    expect(work(await rows($))).toEqual([`작업          3초 ${T.separator} 누적 1분 8초`])
+  })
+
+  test("a subagent's turns are not the main thread's work", async ($, on) => {
+    const { clock } = setUp(on)
+    await $.session.start(START)
+    await clock.settle()
+    await $.turn.start({ text: 'go', turnId: 's1', agentId: 'sub-1' })
+    await $.turn.complete(turnEnd(9_000, 'sub-1'))
+    await clock.settle()
+    expect(work(await rows($))).toEqual([])
   })
 })
 
@@ -363,7 +404,7 @@ describe('the git facts', () => {
     await $.session.start(START)
     await clock.settle()
     for (const surface of ['terminal', 'desktop'] as const) {
-      expect(rights(await rows($, { surface }))).toEqual(['경로      ~/dev/acme-web', '브랜치    feature/bar', IDLE])
+      expect(rights(await rows($, { surface }))).toEqual(['경로          ~/dev/acme-web', '브랜치        feature/bar', IDLE])
     }
     const gits = runs.filter(run => run.argv[0] === 'git')
     expect(gits.length).toBeGreaterThan(0)
@@ -380,7 +421,7 @@ describe('the git facts', () => {
     })
     await $.session.start(START)
     await clock.settle()
-    expect(rights(await rows($)).slice(0, 2)).toEqual(['경로      ~/dev/acme-web/.claude/worktrees/fix', '브랜치    (1234567) (REBASING)'])
+    expect(rights(await rows($)).slice(0, 2)).toEqual(['경로          ~/dev/acme-web/.claude/worktrees/fix', '브랜치        (1234567) (REBASING)'])
   })
 
   test('a branch switched in another terminal shows on the next poll; one switched by a tool at once', async ($, on) => {
@@ -388,16 +429,16 @@ describe('the git facts', () => {
     const branch = async () => rights(await rows($))[1]
     await $.session.start(START)
     await clock.settle()
-    expect(await branch()).toBe('브랜치    main')
+    expect(await branch()).toBe('브랜치        main')
 
     world.repo = { status: `# branch.oid ${OID}\n# branch.head fix/a\n` }
     await clock.advance(30_000)
-    expect(await branch()).toBe('브랜치    fix/a')
+    expect(await branch()).toBe('브랜치        fix/a')
 
     world.repo = { status: `# branch.oid ${OID}\n# branch.head fix/b\n` }
     await $.tool.call({ tool: 'Bash', command: 'git switch -c fix/b' })
     await clock.settle()
-    expect(await branch()).toBe('브랜치    fix/b')
+    expect(await branch()).toBe('브랜치        fix/b')
   })
 })
 
@@ -410,7 +451,7 @@ describe('the pull request', () => {
     await $.session.start(START)
     await clock.settle()
     for (const surface of ['terminal', 'desktop'] as const) {
-      expect(rights(await rows($, { surface })).slice(0, 3)).toEqual(['경로      ~/dev/acme-web', '브랜치    feature/bar', 'PR        #12'])
+      expect(rights(await rows($, { surface })).slice(0, 3)).toEqual(['경로          ~/dev/acme-web', '브랜치        feature/bar', 'PR            #12'])
     }
 
     const ui = await $.ui.mount({
@@ -446,7 +487,7 @@ describe('the pull request', () => {
     const { clock, runs } = setUp(on, { repo, isGhFailing: true })
     await $.session.start(START)
     await clock.settle()
-    expect(rights(await rows($))).toEqual(['경로      ~/dev/acme-web', '브랜치    feature/bar', IDLE])
+    expect(rights(await rows($))).toEqual(['경로          ~/dev/acme-web', '브랜치        feature/bar', IDLE])
     await clock.advance(60_000)
     expect(runs.filter(run => run.argv[0] === 'gh')).toHaveLength(1)
   })
@@ -554,12 +595,12 @@ describe('parts', () => {
     const row = { ...openPr, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', reviewDecision: 'APPROVED' }
     const passed = { ...row, statusCheckRollup: [{ status: 'COMPLETED', conclusion: 'SUCCESS' }, { state: 'SUCCESS' }] }
     expect(pullRequestOf(passed)).toEqual({ number: 12, url: PR_URL, state: 'open', merge: 'clean', checks: 'pass', review: 'approved' })
-    expect(pullRequestColor(pullRequestOf(passed)!)).toBe(T.active)
-    expect(pullRequestColor(pullRequestOf({ ...passed, statusCheckRollup: [{ status: 'IN_PROGRESS' }] })!)).toBe(T.status.serious)
-    expect(pullRequestColor(pullRequestOf({ ...passed, statusCheckRollup: [{ status: 'COMPLETED', conclusion: 'FAILURE' }] })!)).toBe(T.status.critical)
-    expect(pullRequestColor(pullRequestOf({ ...openPr, mergeable: 'CONFLICTING' })!)).toBe(T.status.critical)
-    expect(pullRequestColor(pullRequestOf({ ...openPr, isDraft: true })!)).toBe(T.muted)
-    expect(pullRequestColor(pullRequestOf({ ...openPr, state: 'MERGED' })!)).toBe(T.merged)
+    expect(pullRequestColor(pullRequestOf(passed)!)).toBe(T.pr.approved)
+    expect(pullRequestColor(pullRequestOf({ ...passed, statusCheckRollup: [{ status: 'IN_PROGRESS' }] })!)).toBe(T.pr.open)
+    expect(pullRequestColor(pullRequestOf({ ...passed, statusCheckRollup: [{ status: 'COMPLETED', conclusion: 'FAILURE' }] })!)).toBe(T.pr.blocked)
+    expect(pullRequestColor(pullRequestOf({ ...openPr, mergeable: 'CONFLICTING' })!)).toBe(T.pr.blocked)
+    expect(pullRequestColor(pullRequestOf({ ...openPr, isDraft: true })!)).toBe(T.pr.draft)
+    expect(pullRequestColor(pullRequestOf({ ...openPr, state: 'MERGED' })!)).toBe(T.pr.merged)
     expect(pullRequestOf({ state: 'OPEN' })).toBeUndefined()
   })
 
@@ -615,6 +656,10 @@ describe('parts', () => {
     expect(resetIn(undefined, NOW)).toBeUndefined()
     expect([formatCost(0), formatCost(124), formatCost(12_345)]).toEqual(['$0.00', '$1.24', '$123.45'])
     expect([statusOf(80), statusOf(50), statusOf(25), statusOf(10)]).toEqual(['good', 'warning', 'serious', 'critical'])
+  })
+
+  test('the time an agent has run reads in seconds, then minutes, then hours', () => {
+    expect([0, 12, 60, 185, 3600, 3720].map(formatElapsed)).toEqual(['0초', '12초', '1분', '3분 5초', '1시간', '1시간 2분'])
   })
 
   test('/effort and /model lines are recognised', async () => {

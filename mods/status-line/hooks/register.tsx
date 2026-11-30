@@ -1,20 +1,22 @@
 // status-line: a status line under the prompt.
 //   Under the engine's own hint line it draws two blocks: on the left the model and effort, then the
 //   context window and the plan's limits (five-hour, weekly, Fable's own) as segmented bars; on the right
-//   the path, branch, pull request, cost, permission mode and the agents at work. The right block folds
+//   the path, branch, pull request, cost, permission mode, the main thread's working time and the agents at work. The right block folds
 //   under the left as the terminal narrows.
 //   Figures come from the engine ($.session.usage, $.agent.list), the repository from git, the pull
 //   request from gh, the Fable limit from the plan's usage endpoint (on every model), the mode from the hint line.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Agents, Effort, FableReading, Git, PullRequestReading, Usage } from '../types'
+import type { Agents, Effort, FableReading, Git, PullRequestReading, Usage, Work } from '../types'
 import { configuredEffort, effortFrom, effortOfStep, isModelSwitch } from './effort'
 import { markPullRequestStale, refreshAgents, refreshGit, refreshUsage } from './feeds'
 import { statusRows } from './layout'
 import { modeOf } from './mode'
 import { isSame } from './same'
 import type { Span } from './theme'
+import type { WorkTicker } from './work'
+import { endTurn, resumeTurn, startTurn, stopTicking } from './work'
 
 // What the line draws from, held by the host so a hot reload keeps it. The validator reads each
 // atom where it is used, so a file that reads one declares it.
@@ -24,6 +26,7 @@ const gitAtom = atom({ plugin: 'status-line', key: 'git' } as const, null as Git
 const prAtom = atom({ plugin: 'status-line', key: 'pr' } as const, null as PullRequestReading | null)
 const fableAtom = atom({ plugin: 'status-line', key: 'fable' } as const, null as FableReading | null)
 const agentsAtom = atom({ plugin: 'status-line', key: 'agents' } as const, null as Agents | null)
+const workAtom = atom({ plugin: 'status-line', key: 'work' } as const, { doneMs: 0 } as Work)
 
 const USAGE_TICK_MS = 60_000 // the countdowns move by the minute
 const GIT_TICK_MS = 30_000 // changes made outside the session (another terminal) show within this
@@ -84,12 +87,15 @@ export const register: Register = (on, options) => {
   let timers: Timer[] = []
   let isLive = false
   let isPriming = false
+  const ticker: WorkTicker = {}
 
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     isLive = e.isInteractive
     if (!isLive) return result
     timers.forEach(timer => timer.cancel())
+    stopTicking(ticker)
+    $.clock.after(0, () => void resumeTurn($, ticker))
     timers = [
       $.clock.every(USAGE_TICK_MS, () => void refreshUsage($)),
       $.clock.every(GIT_TICK_MS, () => void refreshGit($, account)),
@@ -102,6 +108,17 @@ export const register: Register = (on, options) => {
   // Every reading of the context window and the limits.
   on('session.measure', ($, e, next) => {
     if (isLive) $.clock.after(0, () => void refreshUsage($))
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // The main thread's turns, timed; a subagent's are its own.
+  on('turn.start', ($, e, next) => {
+    if (isLive && e.agentId === undefined) $.clock.after(0, () => void startTurn($, ticker))
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('turn.complete', ($, e, next) => {
+    if (isLive && e.agentId === undefined) $.clock.after(0, () => void endTurn($, ticker, e.durationMs))
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -154,13 +171,14 @@ export const register: Register = (on, options) => {
   // go under it.
   on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
     const own = await next(e)
-    const [usage, effort, git, pr, fable, agents] = await Promise.all([
+    const [usage, effort, git, pr, fable, agents, work] = await Promise.all([
       read($, usageAtom),
       read($, effortAtom),
       read($, gitAtom),
       read($, prAtom),
       read($, fableAtom),
       read($, agentsAtom),
+      read($, workAtom),
     ])
     if (usage === null) {
       // /clear empties the session's state without starting the session again: fill it from a timer,
@@ -176,7 +194,7 @@ export const register: Register = (on, options) => {
     const now = await $.clock.now()
     const shownPr = git !== null && pr !== null && pr.key === git.prKey ? pr.value : undefined
     const mode = modeOf(e.props.hint)
-    const facts = { ...(usage.costCents !== undefined ? { costCents: usage.costCents } : {}), ...(mode ? { mode } : {}), agents }
+    const facts = { ...(usage.costCents !== undefined ? { costCents: usage.costCents } : {}), ...(mode ? { mode } : {}), agents, work }
     const rows = statusRows({ usage, effort, fable: fable?.window, git, pr: shownPr, facts }, columns, now)
 
     // Bars and columns only line up in one-width letters: a surface with a proportional face is asked

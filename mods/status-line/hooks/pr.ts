@@ -65,12 +65,12 @@ export function pullRequestOf(row: Json): PullRequest | undefined {
 // The number's color is the state: draft grey, blocked (conflict, failed checks, changes requested)
 // red, approved and mergeable green, anything else still open orange; merged purple, closed faint.
 export function pullRequestColor(pr: PullRequest): string {
-  if (pr.state === 'merged') return T.merged
-  if (pr.state === 'closed') return T.faint
-  if (pr.state === 'draft') return T.muted
-  if (pr.merge === 'conflict' || pr.checks === 'fail' || pr.review === 'changes') return T.status.critical
-  if (pr.review === 'approved' && pr.merge === 'clean' && pr.checks !== 'pending') return T.active
-  return T.status.serious
+  if (pr.state === 'merged') return T.pr.merged
+  if (pr.state === 'closed') return T.pr.closed
+  if (pr.state === 'draft') return T.pr.draft
+  if (pr.merge === 'conflict' || pr.checks === 'fail' || pr.review === 'changes') return T.pr.blocked
+  if (pr.review === 'approved' && pr.merge === 'clean' && pr.checks !== 'pending') return T.pr.approved
+  return T.pr.open
 }
 
 function ownRow(rows: unknown, owner: string): Json | undefined {

@@ -66,7 +66,8 @@ const painted = (node: Node | string): Node | string => {
 }
 
 test('status-line', async ($, on) => {
-  const clock = mock.clock(on, { now: NOW })
+  // Started a minute early: the turn in progress runs up to NOW, where the picture is taken.
+  const clock = mock.clock(on, { now: NOW - 65_000 })
   const ran = (exitCode: number, stdout: string) => ({
     value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
   })
@@ -100,6 +101,8 @@ test('status-line', async ($, on) => {
       { id: 'a3', description: 'Done one', type: 'Explore', status: 'completed' },
     ],
   }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
   on('settings.read', () => ({ value: { effortLevel: 'high' } }))
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? HOME : undefined }))
   on('ui.log', () => ({ value: undefined }))
@@ -118,6 +121,13 @@ test('status-line', async ($, on) => {
 
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await clock.settle()
+  // A session that has worked 41 minutes over earlier turns, and is 1:05 into this one.
+  await $.turn.start({ text: 'earlier', turnId: 't0' })
+  await clock.settle()
+  await $.turn.complete({ turnId: 't0', answer: '', durationMs: 2_465_000, isAborted: false, reason: 'answer' } as never)
+  await $.turn.start({ text: 'now', turnId: 't1' })
+  await clock.settle()
+  await clock.advance(65_000)
   const ui = await $.ui.mount({
     plugin: 'status-line',
     component: 'PromptHint',
@@ -133,5 +143,5 @@ test('status-line', async ($, on) => {
     props: { flexDirection: 'column' },
     children: [rule, { type: 'Text', children: ['❯ '] }, rule, drawn],
   }
-  throw new Error(`@@SHOT@@${JSON.stringify({ name: 'status-line', width: WIDTH, height: 10, title: 'claude — ~/acme-web', tree, clients: {} })}@@END@@`)
+  throw new Error(`@@SHOT@@${JSON.stringify({ name: 'status-line', width: WIDTH, height: 11, title: 'claude — ~/acme-web', tree, clients: {} })}@@END@@`)
 })

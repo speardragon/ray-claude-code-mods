@@ -44,3 +44,11 @@ export function resetIn(resetsAt: string | undefined, now: number): string | und
 
 // 124 → $1.24.
 export const formatCost = (cents: number) => `$${(cents / 100).toFixed(2)}`
+
+// How long something has run, in Korean: 12초, 3분 5초, 1시간 2분.
+export function formatElapsed(seconds: number): string {
+  if (seconds < 60) return `${seconds}초`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return seconds % 60 > 0 ? `${minutes}분 ${seconds % 60}초` : `${minutes}분`
+  return minutes % 60 > 0 ? `${Math.floor(minutes / 60)}시간 ${minutes % 60}분` : `${Math.floor(minutes / 60)}시간`
+}

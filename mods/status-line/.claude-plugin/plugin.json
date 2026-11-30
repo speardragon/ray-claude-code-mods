@@ -1,7 +1,7 @@
 {
   "name": "status-line",
-  "version": "0.4.0",
-  "description": "A status line under the prompt: the model and effort, then context and the five-hour, weekly and Fable limits as segmented bars, beside the path, branch, pull request, cost, permission mode and agents at work.",
+  "version": "0.5.0",
+  "description": "A status line under the prompt: the model and effort, then context and the five-hour, weekly and Fable limits as segmented bars, beside the path, branch, pull request, cost, permission mode, working time and subagents at work.",
   "author": {
     "name": "Ray Kang"
   },
