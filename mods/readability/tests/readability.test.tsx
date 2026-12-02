@@ -5,6 +5,7 @@ import { linksOf, superscript } from '../hooks/links'
 import type { Line } from '../hooks/layout'
 import { parseBlocks, parseInline } from '../hooks/markdown'
 import { textWidth } from '../hooks/text'
+import { T } from '../hooks/theme'
 
 const plain = (lines: Line[]) => lines.map(l => l.map(s => s.text).join(''))
 
@@ -141,5 +142,15 @@ describe('link numbers', () => {
     expect(mark.href).toBeUndefined()
     expect(mark.paint.underline).toBeUndefined()
     expect(superscript(12)).toBe('¹²')
+  })
+
+  test('a circled number is drawn as a full-size digit on a chip, and a wrap keeps it whole', async () => {
+    const blocks = parseBlocks('steps ① and ⑫ then ㉑, but `③` in code stays')
+    const line = layoutReply(blocks, 80, 'off')[0]!
+    expect(plain([line])[0]).toBe('steps \u00a01\u00a0 and \u00a012\u00a0 then \u00a021\u00a0, but ③ in code stays')
+    const chip = line.find(s => s.text === '\u00a012\u00a0')!
+    expect(chip.paint).toMatchObject({ color: T.badge, backgroundColor: T.badgeBg, weight: 'bold' })
+    // Too narrow for the chip after "ab": it moves down whole rather than splitting.
+    expect(plain(layoutReply(parseBlocks('ab ⑫'), 5, 'off'))).toEqual(['ab', '\u00a012\u00a0'])
   })
 })

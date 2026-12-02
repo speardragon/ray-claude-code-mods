@@ -24,6 +24,8 @@ It fixes the two things that bothered me about [glamour-dark](https://github.com
 - **Headings**: a terminal has one type size, so a heading carries its level in `#`s, H1 a heavy rule across the width
   and H2 a light one under its text, marks and rules in the heading's own color
 - **Inline code · links**: orange on a faint background / blue and underlined (clickable)
+- **Circled numbers**: `①②③` (and `㉑` `❶` `➀`), which terminal fonts draw tiny, as full-size digits on a navy chip,
+  ` 1 ` ` 2 ` ` 3 `; inside code they are left as they are
 - **Link numbers**: a superscript `¹²³` after each link, the numbers the [link-list](../link-list) pane shows as `[1]` `[2]`,
   so `/links 2` opens it
 - **Code blocks**: a rounded frame with the language in its top edge, a background panel, syntax colors (TS/JS, Python,

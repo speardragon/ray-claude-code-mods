@@ -175,3 +175,22 @@ export function wrapText(line: string, width: number): string[] {
   rows.push(row)
   return rows
 }
+
+// Circled numbers (①, ㉑, ❶, ➀) and the number each stands for: terminal fonts draw them a few
+// pixels tall, so a reply's ③ is redrawn as a plain 3.
+const CIRCLED: [number, number, number][] = [
+  [0x2460, 0x2473, 1], // ①-⑳
+  [0x24ea, 0x24ea, 0], // ⓪
+  [0x24eb, 0x24f4, 11], // ⓫-⓴
+  [0x2776, 0x277f, 1], // ❶-❿
+  [0x2780, 0x2789, 1], // ➀-➉
+  [0x278a, 0x2793, 1], // ➊-➓
+  [0x3251, 0x325f, 21], // ㉑-㉟
+  [0x32b1, 0x32bf, 36], // ㊱-㊿
+]
+
+export function circledNumber(ch: string): number | undefined {
+  const cp = ch.codePointAt(0) ?? 0
+  const range = CIRCLED.find(([lo, hi]) => cp >= lo && cp <= hi)
+  return range && range[2] + cp - range[0]
+}

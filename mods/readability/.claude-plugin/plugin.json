@@ -1,6 +1,6 @@
 {
   "name": "readability",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Claude's replies drawn for reading: calm body text, clear headings, highlighted code blocks, real tables. Styled as they stream, without reflowing when they finish. /readability toggles it.",
   "author": {
     "name": "Ray Kang"

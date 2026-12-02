@@ -29,6 +29,9 @@ export const T = {
   checked: '󰄲', // Nerd Font md-checkbox_marked
   unchecked: '󰄱', // Nerd Font md-checkbox_blank_outline
   number: '#79c0ff',
+  // A circled number's chip: ① is drawn tiny by terminal fonts, a full-size digit on a fill is not.
+  badge: '#ffffff',
+  badgeBg: '#264166',
   done: '#3fb950',
   heading: ['#f0f6fc', '#79c0ff', '#d2a8ff', '#ffa657', '#7ee787', '#8b949e'],
   syntax: {

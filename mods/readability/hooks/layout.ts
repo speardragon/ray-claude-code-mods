@@ -4,7 +4,7 @@
 import { highlight, isHighlighted } from './highlight'
 import { linksOf, numbersOf, superscript } from './links'
 import type { Block, Inline } from './markdown'
-import { charWidth, expandTabs, textWidth } from './text'
+import { charWidth, circledNumber, expandTabs, textWidth } from './text'
 import { T } from './theme'
 import type { Paint } from './theme'
 
@@ -27,11 +27,27 @@ function markOf(href: string): Span[] {
 
 // ---- inline to spans --------------------------------------------------------------------------
 
+// A circled number becomes a chip around its digits; no-break spaces keep a wrap from splitting it.
+function textSpans(text: string, paint: Paint, href?: string): Span[] {
+  const out: Span[] = []
+  for (const ch of text) {
+    const n = circledNumber(ch)
+    const piece: Span =
+      n === undefined
+        ? { text: ch, paint, href }
+        : { text: `\u00a0${n}\u00a0`, paint: { ...paint, color: T.badge, backgroundColor: T.badgeBg, weight: 'bold' }, href }
+    const last = out[out.length - 1]
+    if (last && n === undefined && last.paint === paint) last.text += ch
+    else out.push(piece)
+  }
+  return out
+}
+
 function spansOf(inline: Inline[], paint: Paint = base, href?: string): Span[] {
   return inline.flatMap((node): Span[] => {
     switch (node.kind) {
       case 'text':
-        return [{ text: node.text, paint, href }]
+        return textSpans(node.text, paint, href)
       case 'strong':
         return spansOf(node.children, { ...paint, weight: 'bold', color: paint.color === T.text ? T.strong : paint.color }, href)
       case 'em':
